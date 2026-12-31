@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -69,10 +69,21 @@ namespace Gold26Kabuk
         private const string Adres = "http://127.0.0.1:3626/";
         private static readonly HttpClient Istemci = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
 
+        // Tus, programin icindeki sayfaya gider; kabuk penceresi dogrudan goremez.
+        // Bu kucuk betik sayfada F11/F5/Esc tuslarini yakalayip kabuga haber verir.
+        private const string TusBetigi =
+            "window.addEventListener('keydown',function(e){try{" +
+            "if(e.key==='F11'){e.preventDefault();window.chrome.webview.postMessage('TAM_EKRAN');}" +
+            "else if(e.key==='F5'||((e.ctrlKey||e.metaKey)&&(e.key==='r'||e.key==='R'))){e.preventDefault();window.chrome.webview.postMessage('YENILE');}" +
+            "else if(e.key==='Escape'){window.chrome.webview.postMessage('ESC');}" +
+            "}catch(_){}},true);";
+
         private readonly WebView2 web;
         private readonly Label yukleniyor;
         private bool tamEkran;
         private FormWindowState oncekiDurum;
+        private DateTime sonTusZamani = DateTime.MinValue;
+        private string sonEylem;
 
         public AnaPencere()
         {
@@ -171,10 +182,35 @@ namespace Gold26Kabuk
                 if (args.PermissionKind == CoreWebView2PermissionKind.Camera ||
                     args.PermissionKind == CoreWebView2PermissionKind.Microphone ||
                     args.PermissionKind == CoreWebView2PermissionKind.Notifications ||
-                    args.PermissionKind == CoreWebView2PermissionKind.Geolocation)
+                    args.PermissionKind == CoreWebView2PermissionKind.GeoLocation)
                 {
                     args.State = CoreWebView2PermissionState.Allow;
                 }
+            };
+
+            // Yedek yol: bazi durumlarda hizlandirici tus olayi da gelir.
+            web.CoreWebView2.AcceleratorKeyPressed += (s, args) =>
+            {
+                if (args.KeyEventKind != CoreWebView2KeyEventKind.KeyDown) return;
+                bool ctrl = (Control.ModifierKeys & Keys.Control) == Keys.Control;
+                if (args.VirtualKey == 0x74 || (ctrl && args.VirtualKey == 0x52)) // F5 veya Ctrl+R
+                {
+                    args.Handled = true;
+                    TusIsle("YENILE");
+                }
+                else if (args.VirtualKey == 0x7A) // F11
+                {
+                    args.Handled = true;
+                    TusIsle("TAM_EKRAN");
+                }
+            };
+
+            // Ana yol: sayfadaki betigin gonderdigi tus haberleri.
+            web.CoreWebView2.WebMessageReceived += (s, args) =>
+            {
+                string mesaj = null;
+                try { mesaj = args.TryGetWebMessageAsString(); } catch { }
+                if (mesaj != null) TusIsle(mesaj);
             };
 
             web.CoreWebView2.ProcessFailed += (s, args) =>
@@ -189,9 +225,34 @@ namespace Gold26Kabuk
                 web.Focus();
             };
 
+            try { await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(TusBetigi); } catch { }
+
             web.Source = new Uri(Adres + "?v=" + DateTime.Now.ToString("yyyyMMddHHmmss"));
         }
 
+        // Ayni tus birden cok yoldan gelebilir; kisa sure icinde tekrari yoksay.
+        private void TusIsle(string eylem)
+        {
+            DateTime simdi = DateTime.Now;
+            if (eylem == sonEylem && (simdi - sonTusZamani).TotalMilliseconds < 400) return;
+            sonEylem = eylem;
+            sonTusZamani = simdi;
+
+            if (eylem == "YENILE")
+            {
+                try { if (web.CoreWebView2 != null) web.Reload(); } catch { }
+            }
+            else if (eylem == "TAM_EKRAN")
+            {
+                TamEkranDegistir();
+            }
+            else if (eylem == "ESC" && tamEkran)
+            {
+                TamEkranDegistir();
+            }
+        }
+
+        // Odak sayfada degilken (acilis ekrani gibi) tuslar buradan yakalanir.
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != 0x0100) return false; // WM_KEYDOWN
@@ -199,12 +260,17 @@ namespace Gold26Kabuk
             bool ctrl = (Control.ModifierKeys & Keys.Control) == Keys.Control;
             if (tus == 0x74 || (ctrl && tus == 0x52)) // F5 veya Ctrl+R
             {
-                try { if (web.CoreWebView2 != null) web.Reload(); } catch { }
+                TusIsle("YENILE");
                 return true;
             }
             if (tus == 0x7A) // F11
             {
-                TamEkranDegistir();
+                TusIsle("TAM_EKRAN");
+                return true;
+            }
+            if (tus == 0x1B && tamEkran) // Esc
+            {
+                TusIsle("ESC");
                 return true;
             }
             return false;
