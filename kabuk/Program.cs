@@ -182,30 +182,13 @@ namespace Gold26Kabuk
                 if (args.PermissionKind == CoreWebView2PermissionKind.Camera ||
                     args.PermissionKind == CoreWebView2PermissionKind.Microphone ||
                     args.PermissionKind == CoreWebView2PermissionKind.Notifications ||
-                    args.PermissionKind == CoreWebView2PermissionKind.GeoLocation)
+                    args.PermissionKind == CoreWebView2PermissionKind.Geolocation)
                 {
                     args.State = CoreWebView2PermissionState.Allow;
                 }
             };
 
-            // Yedek yol: bazi durumlarda hizlandirici tus olayi da gelir.
-            web.CoreWebView2.AcceleratorKeyPressed += (s, args) =>
-            {
-                if (args.KeyEventKind != CoreWebView2KeyEventKind.KeyDown) return;
-                bool ctrl = (Control.ModifierKeys & Keys.Control) == Keys.Control;
-                if (args.VirtualKey == 0x74 || (ctrl && args.VirtualKey == 0x52)) // F5 veya Ctrl+R
-                {
-                    args.Handled = true;
-                    TusIsle("YENILE");
-                }
-                else if (args.VirtualKey == 0x7A) // F11
-                {
-                    args.Handled = true;
-                    TusIsle("TAM_EKRAN");
-                }
-            };
-
-            // Ana yol: sayfadaki betigin gonderdigi tus haberleri.
+            // Sayfadaki betigin gonderdigi tus haberleri buraya gelir.
             web.CoreWebView2.WebMessageReceived += (s, args) =>
             {
                 string mesaj = null;
