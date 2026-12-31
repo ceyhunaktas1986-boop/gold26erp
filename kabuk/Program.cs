@@ -64,7 +64,7 @@ namespace Gold26Kabuk
         }
     }
 
-    internal class AnaPencere : Form
+    internal class AnaPencere : Form, IMessageFilter
     {
         private const string Adres = "http://127.0.0.1:3626/";
         private static readonly HttpClient Istemci = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -93,6 +93,7 @@ namespace Gold26Kabuk
 
             web = new WebView2 { Dock = DockStyle.Fill, Visible = false };
             Controls.Add(web);
+            Application.AddMessageFilter(this);
         }
 
         protected override async void OnLoad(EventArgs e)
@@ -170,25 +171,9 @@ namespace Gold26Kabuk
                 if (args.PermissionKind == CoreWebView2PermissionKind.Camera ||
                     args.PermissionKind == CoreWebView2PermissionKind.Microphone ||
                     args.PermissionKind == CoreWebView2PermissionKind.Notifications ||
-                    args.PermissionKind == CoreWebView2PermissionKind.GeoLocation)
+                    args.PermissionKind == CoreWebView2PermissionKind.Geolocation)
                 {
                     args.State = CoreWebView2PermissionState.Allow;
-                }
-            };
-
-            web.CoreWebView2.AcceleratorKeyPressed += (s, args) =>
-            {
-                if (args.KeyEventKind != CoreWebView2KeyEventKind.KeyDown) return;
-                bool ctrl = (Control.ModifierKeys & Keys.Control) == Keys.Control;
-                if (args.VirtualKey == 0x74 || (ctrl && args.VirtualKey == 0x52)) // F5 veya Ctrl+R
-                {
-                    args.Handled = true;
-                    web.Reload();
-                }
-                else if (args.VirtualKey == 0x7A) // F11
-                {
-                    args.Handled = true;
-                    TamEkranDegistir();
                 }
             };
 
@@ -205,6 +190,30 @@ namespace Gold26Kabuk
             };
 
             web.Source = new Uri(Adres + "?v=" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+        }
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != 0x0100) return false; // WM_KEYDOWN
+            int tus = m.WParam.ToInt32();
+            bool ctrl = (Control.ModifierKeys & Keys.Control) == Keys.Control;
+            if (tus == 0x74 || (ctrl && tus == 0x52)) // F5 veya Ctrl+R
+            {
+                try { if (web.CoreWebView2 != null) web.Reload(); } catch { }
+                return true;
+            }
+            if (tus == 0x7A) // F11
+            {
+                TamEkranDegistir();
+                return true;
+            }
+            return false;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Application.RemoveMessageFilter(this);
+            base.OnFormClosed(e);
         }
 
         private async Task<bool> SunucuCalisiyorMu()
